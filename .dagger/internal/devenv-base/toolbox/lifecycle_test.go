@@ -18,7 +18,7 @@ type lifecycleHost struct {
 	t                     *testing.T
 	dir, state, jobs      string
 	idle, lease, ext, max int
-	agent                 bool
+	agent, delta          bool
 	// bootID is the kernel's boot id; a new one is a reboot.
 	bootID string
 	// hangList makes `devpod list` block, like a provider that never answers.
@@ -42,6 +42,11 @@ func newLifecycleHost(t *testing.T) *lifecycleHost {
 	for name, script := range map[string]string{
 		// Only the agent's process can be found, and only when the test says so.
 		"pgrep": `[ "$1 $2" = "-f claude-agent-sdk|container-use stdio" ] && [ -f "$FAKE_DIR/agent" ]`,
+		// A runner with no children, plus unrelated lookalike commands.
+		"ps": `[ -f "$FAKE_DIR/delta" ] && echo "delta /usr/local/bin/delta runner serve --name t2"
+echo "bash bash -c delta runner serve"
+echo "delta delta thread search runner serve"
+exit 0`,
 		// su - user -c CMD: run CMD here.
 		"su": `shift 3; bash -c "$1"`,
 		"devpod": `echo "$*" >> "$FAKE_DIR/devpod.calls"
@@ -55,7 +60,7 @@ func newLifecycleHost(t *testing.T) *lifecycleHost {
 
 func (h *lifecycleHost) run(at int, action string) string {
 	h.t.Helper()
-	for name, on := range map[string]bool{"agent": h.agent, "hang": h.hangList} {
+	for name, on := range map[string]bool{"agent": h.agent, "delta": h.delta, "hang": h.hangList} {
 		if on {
 			os.WriteFile(filepath.Join(h.dir, name), nil, 0o644)
 		} else {
@@ -144,6 +149,48 @@ func TestLifecycleWorkResetsTheIdleClock(t *testing.T) {
 	h.run(45, "tick")
 	if h.stopped() == "" {
 		t.Fatal("not stopped 15 minutes after the last work")
+	}
+}
+
+func TestLifecycleIdleDeltaRunnerKeepsHostAwakeUntilStopped(t *testing.T) {
+	h := newLifecycleHost(t)
+	h.run(0, "boot")
+	if strings.Contains(h.run(0, "status"), `"delta"`) {
+		t.Fatal("unrelated commands are reported as a Delta runner")
+	}
+	h.delta = true
+	for _, at := range []int{5, 15, 20} {
+		h.run(at, "tick")
+	}
+	if why := h.stopped(); why != "" {
+		t.Fatalf("stopped while the idle runner was serving: %s", why)
+	}
+	if !strings.Contains(h.run(20, "status"), `"delta"`) {
+		t.Fatal("an idle Delta runner is not reported busy")
+	}
+	h.delta = false
+	h.run(34, "tick")
+	if why := h.stopped(); why != "" {
+		t.Fatalf("stopped 14 minutes after the runner was last seen: %s", why)
+	}
+	h.run(35, "tick")
+	if why := h.stopped(); !strings.HasPrefix(why, "idle for 15 min") {
+		t.Fatalf("expected idle shutdown after the runner stopped, got %q", why)
+	}
+}
+
+func TestLifecycleDeltaRunnerDoesNotDeferTheHardCap(t *testing.T) {
+	h := newLifecycleHost(t)
+	h.lease, h.ext, h.max = 10, 10, 20
+	h.delta = true
+	h.run(0, "boot")
+	h.run(10, "tick")
+	if why := h.stopped(); why != "" {
+		t.Fatalf("stopped instead of extending the lease for a Delta runner: %s", why)
+	}
+	h.run(20, "tick")
+	if why := h.stopped(); !strings.HasPrefix(why, "hard cap of 20 min reached with delta still running") {
+		t.Fatalf("a serving runner must not hold the host past the hard cap, got %q", why)
 	}
 }
 
