@@ -318,8 +318,11 @@ so no agent or LLM has to remember to stop it:
 - **Productive work** is a running toolbox job (workspace up, ship,
   review, whose last step is the restic backup), a Linear agent working an
   issue (the Claude agent's `claude-agent-sdk` process, or the `container-use
-  stdio` MCP server either agent runs during a turn), or a `restic` or
-  `codex` process.
+  stdio` MCP server either agent runs during a turn), a `restic` or
+  `codex` process, or a `delta runner serve` process visible from the host.
+  A running Personal Runner keeps the host awake between turns, even with
+  no agent running. It resets the idle clock and extends the lease, but the
+  hard cap still stops the host.
   A poll, an SSH session or any other tool call is not, so it does not keep
   the host up.
 - **Idle shutdown** after 15 minutes without productive work.

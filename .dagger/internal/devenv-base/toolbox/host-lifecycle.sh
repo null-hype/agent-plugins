@@ -19,14 +19,16 @@
 # review ends with the restic backup), a Linear agent working an issue (the
 # Claude agent's claude-agent-sdk process, or the container-use MCP server
 # either agent runs during a turn, visible from the host), or a restic or
-# codex process. A poll, an SSH session or a tool call starts none of those, so it
-# does not keep the host up.
+# codex process, or a Delta Personal Runner (`delta runner serve`), even
+# between turns. A poll, an SSH session or a tool call starts none of those,
+# so it does not keep the host up.
 #
 # The lease starts at LIFECYCLE_LEASE_MIN. A tick with work in progress at or
 # after the deadline moves it LIFECYCLE_EXTEND_MIN later, never past the hard
 # cap of LIFECYCLE_MAX_MIN after boot. At the hard cap the host stops even
-# mid-job: the job is recorded as interrupted at the next boot, and ship is
-# idempotent while review skips a head it already reviewed.
+# mid-job, a serving Delta runner included: the job is recorded as interrupted
+# at the next boot, and ship is idempotent while review skips a head it
+# already reviewed.
 #
 # Before powering off it stops each running workspace with `devpod stop`,
 # which keeps its files; the persistent disk keeps everything else, jobs'
@@ -63,6 +65,14 @@ running_jobs() {
   return 0
 }
 
+# The DevPod runner is visible in the host's process table. Match the
+# executable and subcommand, not mentions of them in other commands.
+delta_runner() {
+  ps -eo comm=,args= 2>/dev/null | awk '
+    $1 == "delta" && $2 ~ /(^|\/)delta$/ && $3 == "runner" && $4 == "serve" { found = 1 }
+    END { exit !found }'
+}
+
 # Why the host is busy, one reason per line; nothing when idle.
 activity() {
   local j
@@ -74,6 +84,7 @@ activity() {
   pgrep -f 'claude-agent-sdk|container-use stdio' >/dev/null 2>&1 && echo "agent"
   pgrep -x restic >/dev/null 2>&1 && echo "restic"
   pgrep -x codex >/dev/null 2>&1 && echo "codex"
+  delta_runner && echo "delta"
   return 0
 }
 
