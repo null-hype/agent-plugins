@@ -5,8 +5,9 @@ import os
 from render import Retry, TaskContext, Workflows
 
 from continue_thread import continue_thread
+from lifecycle import Toolbox, calibrate
 from live_rerun import run_live
-from replay import SNAPSHOT, run_replay
+from replay import SNAPSHOT, now, run_replay
 
 app = Workflows()
 
@@ -47,6 +48,21 @@ def continue_warmed_thread(ctx: TaskContext,
     if result["verdict"] != "pass":
         raise RuntimeError("continue failed: " + json.dumps(result, sort_keys=True))
     return result
+
+
+@app.task(plan="starter", timeout_seconds=360, retry=Retry(max_retries=0, wait_duration_ms=1000))
+def calibrate_toolbox_lifecycle(ctx: TaskContext) -> dict:
+    record = {"render_run_id": ctx.metadata.task_run_id, "started_at": now(), "verdict": "fail"}
+    try:
+        calibrate(Toolbox(os.environ["TOOLBOX_TOKEN"]).call, record)
+        record["verdict"] = "pass"
+        return record
+    except Exception as error:
+        record["error_type"] = type(error).__name__
+        raise RuntimeError("Toolbox lifecycle calibration failed; check the run record") from None
+    finally:
+        record["finished_at"] = now()
+        print("TOOLBOX_LIFECYCLE_RECORD " + json.dumps(record, sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ import sys
 from replay import SNAPSHOT, now, run_replay
 
 TASK = os.environ.get("REPLAY_TASK", "thread-replay-workflow/replay_thread")
+LIFECYCLE = TASK.endswith("/calibrate_toolbox_lifecycle")
 
 
 def main():
@@ -27,7 +28,7 @@ def main():
         # Opt-in: REPLAY_TASK=thread-replay-workflow/continue_warmed_thread drives a
         # live turn on the warmed thread (WARM_THREAD/CONTROLLER_THREAD read by the
         # task); it takes no snapshot argument.
-        args = [] if TASK.endswith("/continue_warmed_thread") else [SNAPSHOT]
+        args = [] if LIFECYCLE or TASK.endswith("/continue_warmed_thread") else [SNAPSHOT]
         run = Render().workflows.run_task(TASK, args)
         status = str(getattr(run, "status", ""))
         result = run.results[0] if isinstance(run.results, list) and run.results else run.results
@@ -35,6 +36,8 @@ def main():
         record.update(cron, workflow_dispatch="started", render_run_id=run.id, workflow_status=status)
         if "succeeded" not in status.lower() and "completed" not in status.lower():
             record["verdict"] = "fail"
+    elif LIFECYCLE:
+        record = dict(cron, verdict="fail", workflow_dispatch="not_configured", render_run_id=None)
     else:
         record = run_replay()
         record.update(cron, executor="cron-instance", workflow_dispatch="not_configured",

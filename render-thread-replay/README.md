@@ -30,3 +30,18 @@ Calibration, then schedule:
 2. Repeat until the run is reliable on the runner.
 3. Set `REPLAY_TASK=thread-replay-workflow/continue_warmed_thread` on the cron
    service. Unset, the cron keeps dispatching `replay_thread`.
+# Toolbox lifecycle calibration
+
+`calibrate_toolbox_lifecycle` is a standalone Render task. It starts a stopped
+`toolbox-host`, waits for readiness, requests shutdown even if readiness fails,
+and verifies termination. It refuses to start or stop a host that was already
+active at preflight. It does not start a workspace or send any agent turns.
+
+Supply `TOOLBOX_TOKEN` through the Workflow service's secret configuration (or
+inject it at runtime with Proton Pass). It is the Toolbox MCP token, not the
+Render API key. Invoke `thread-replay-workflow/calibrate_toolbox_lifecycle`
+manually with no arguments and check `TOOLBOX_LIFECYCLE_RECORD` for the Render
+run ID and readiness/shutdown timestamps. To opt the existing cron entry
+point into this task, set `REPLAY_TASK` to that slug and provide
+`RENDER_API_KEY` to the cron environment. The default replay is unchanged.
+Do not overlap lifecycle calibration with other jobs that operate this VM.
