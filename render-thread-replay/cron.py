@@ -24,7 +24,11 @@ def main():
     if os.environ.get("RENDER_API_KEY"):
         from render import Render
 
-        run = Render().workflows.run_task(TASK, [SNAPSHOT])
+        # Opt-in: REPLAY_TASK=thread-replay-workflow/continue_warmed_thread drives a
+        # live turn on the warmed thread (WARM_THREAD/CONTROLLER_THREAD read by the
+        # task); it takes no snapshot argument.
+        args = [] if TASK.endswith("/continue_warmed_thread") else [SNAPSHOT]
+        run = Render().workflows.run_task(TASK, args)
         status = str(getattr(run, "status", ""))
         result = run.results[0] if isinstance(run.results, list) and run.results else run.results
         record = dict(result) if isinstance(result, dict) else {"verdict": "fail"}

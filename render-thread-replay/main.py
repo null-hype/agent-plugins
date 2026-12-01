@@ -1,8 +1,10 @@
 """Render Workflow service exposing the thread replay as one task."""
 import json
+import os
 
 from render import Retry, TaskContext, Workflows
 
+from continue_thread import continue_thread
 from live_rerun import run_live
 from replay import SNAPSHOT, run_replay
 
@@ -27,6 +29,23 @@ def rerun_thread_live(ctx: TaskContext, snapshot: str = SNAPSHOT) -> dict:
     result["render_run_id"] = ctx.metadata.task_run_id
     summary = {k: v for k, v in result.items() if k not in ("turns", "generated_transform")}
     print("THREAD_LIVE_RERUN_RECORD " + json.dumps(summary, sort_keys=True), flush=True)
+    return result
+
+
+# A warmed, runner-bound thread + the controller thread we send "as".
+WARM_THREAD   = os.environ.get("WARM_THREAD")
+CONTROLLER    = os.environ.get("CONTROLLER_THREAD")
+CONTINUE_PROMPT = os.environ.get("CONTINUE_PROMPT", "Continue the task. Checkpoint progress, then stop.")
+
+@app.task(plan="starter", timeout_seconds=300, retry=Retry(max_retries=0, wait_duration_ms=1000))
+def continue_warmed_thread(ctx: TaskContext,
+                           thread_id: str = "", prompt: str = "", controller_id: str = "") -> dict:
+    result = continue_thread(thread_id or WARM_THREAD, prompt or CONTINUE_PROMPT,
+                             controller_id or CONTROLLER)
+    result["render_run_id"] = ctx.metadata.task_run_id
+    print("THREAD_CONTINUE_RECORD " + json.dumps(result, sort_keys=True), flush=True)
+    if result["verdict"] != "pass":
+        raise RuntimeError("continue failed: " + json.dumps(result, sort_keys=True))
     return result
 
 
