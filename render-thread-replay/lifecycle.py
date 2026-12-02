@@ -37,7 +37,7 @@ class Toolbox:
             body["id"] = self.request_id
         req = Request("https://toolbox-spike.onrender.com/mcp",
                       json.dumps(body).encode(), self.headers)
-        with self.opener.open(req, timeout=10) as response:
+        with self.opener.open(req, timeout=60) as response:
             session = response.headers.get("Mcp-Session-Id")
             if session:
                 self.headers["Mcp-Session-Id"] = session
@@ -82,11 +82,11 @@ def calibrate(call, record, *, clock=time.monotonic, sleep=time.sleep):
 
     try:
         call("host_start")
-        wait_for(lambda s: s["status"] == "RUNNING" and s.get("ready") is True, 120)
+        wait_for(lambda s: s["status"] == "RUNNING" and s.get("ready") is True, 300)
         record["ready_at"] = now()
     finally:
         status = call("host_status")["status"]
         if status not in ("TERMINATED", "STOPPING"):
             call("host_stop")
-        wait_for(lambda s: s["status"] == "TERMINATED", 90)
+        wait_for(lambda s: s["status"] == "TERMINATED", 180)
         record["terminated_at"] = now()
