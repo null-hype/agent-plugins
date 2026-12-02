@@ -66,7 +66,7 @@ class Toolbox:
         return result
 
 
-def calibrate(call, record, *, clock=time.monotonic, sleep=time.sleep):
+def calibrate(call, record, *, clock=time.monotonic, sleep=time.sleep, pause_seconds=0):
     def wait_for(predicate, timeout):
         deadline = clock() + timeout
         while clock() < deadline:
@@ -84,6 +84,12 @@ def calibrate(call, record, *, clock=time.monotonic, sleep=time.sleep):
         call("host_start")
         wait_for(lambda s: s["status"] == "RUNNING" and s.get("ready") is True, 300)
         record["ready_at"] = now()
+        if pause_seconds:
+            # Steering window: hold the host up so a human can jump into Delta
+            # and steer the (possibly stubborn) agent before we tear down.
+            record["pause_seconds"] = pause_seconds
+            sleep(pause_seconds)
+            record["resumed_at"] = now()
     finally:
         status = call("host_status")["status"]
         if status not in ("TERMINATED", "STOPPING"):

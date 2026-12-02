@@ -36,3 +36,22 @@ class LifecycleTest(unittest.TestCase):
             calibrate(tool, record)
         self.assertIn(call("host_stop"), tool.call_args_list)
         self.assertIn("terminated_at", record)
+
+
+    def test_pause_holds_between_ready_and_stop(self):
+        from unittest.mock import Mock as M
+        tool = M(side_effect=[
+            {"status": "TERMINATED"}, {},
+            {"status": "RUNNING", "ready": True},
+            {"status": "RUNNING"}, {}, {"status": "TERMINATED"},
+        ])
+        sleep = M()
+        record = {}
+        calibrate(tool, record, sleep=sleep, pause_seconds=120)
+        # the only sleep in this path is the steering pause
+        sleep.assert_called_once_with(120)
+        self.assertEqual(record["pause_seconds"], 120)
+        self.assertIn("resumed_at", record)
+        # host is still torn down afterwards
+        self.assertIn(call("host_stop"), tool.call_args_list)
+        self.assertIn("terminated_at", record)
