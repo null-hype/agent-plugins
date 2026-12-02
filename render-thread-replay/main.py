@@ -53,12 +53,14 @@ def continue_warmed_thread(ctx: TaskContext,
 LIFECYCLE_PAUSE_SECONDS = int(os.environ.get("LIFECYCLE_PAUSE_SECONDS", "0"))
 
 
-@app.task(plan="starter", timeout_seconds=900, retry=Retry(max_retries=0, wait_duration_ms=1000))
-def calibrate_toolbox_lifecycle(ctx: TaskContext, pause_seconds: int = 0) -> dict:
+@app.task(plan="starter", timeout_seconds=1200, retry=Retry(max_retries=0, wait_duration_ms=1000))
+def calibrate_toolbox_lifecycle(ctx: TaskContext, pause_seconds: int = 0, workspace: str = "") -> dict:
     pause = pause_seconds or LIFECYCLE_PAUSE_SECONDS
+    ws = workspace or os.environ.get("LIFECYCLE_WORKSPACE", "")
     record = {"render_run_id": ctx.metadata.task_run_id, "started_at": now(), "verdict": "fail"}
     try:
-        calibrate(Toolbox(os.environ["TOOLBOX_TOKEN"]).call, record, pause_seconds=pause)
+        calibrate(Toolbox(os.environ["TOOLBOX_TOKEN"]).call, record,
+                  pause_seconds=pause, workspace=ws or None)
         record["verdict"] = "pass"
         return record
     except Exception as error:

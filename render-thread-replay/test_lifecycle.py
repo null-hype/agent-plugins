@@ -55,3 +55,25 @@ class LifecycleTest(unittest.TestCase):
         # host is still torn down afterwards
         self.assertIn(call("host_stop"), tool.call_args_list)
         self.assertIn("terminated_at", record)
+
+
+    def test_workspace_up_brings_runner_online_before_dwell(self):
+        from unittest.mock import Mock as M
+        tool = M(side_effect=[
+            {"status": "TERMINATED"}, {},
+            {"status": "RUNNING", "ready": True},
+            {},                                   # workspace_up
+            {"state": "Running"},                 # workspace_status
+            {"status": "RUNNING"}, {}, {"status": "TERMINATED"},
+        ])
+        sleep = M()
+        record = {}
+        calibrate(tool, record, sleep=sleep, pause_seconds=180, workspace="delta-runner")
+        # runner is brought up and confirmed Running, then we dwell, then tear down
+        self.assertIn(call("workspace_up", {"name": "delta-runner"}), tool.call_args_list)
+        self.assertIn(call("workspace_status", {"name": "delta-runner"}), tool.call_args_list)
+        self.assertIn("workspace_up_at", record)
+        self.assertIn("workspace_running_at", record)
+        sleep.assert_called_once_with(180)
+        self.assertIn(call("host_stop"), tool.call_args_list)
+        self.assertIn("terminated_at", record)
