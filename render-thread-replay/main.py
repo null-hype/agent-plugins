@@ -1,6 +1,8 @@
 """Render Workflow service exposing the thread replay as one task."""
+import asyncio
 import json
 import os
+import time
 
 from render import Retry, TaskContext, Workflows
 
@@ -77,35 +79,54 @@ RUNNER_SNAPSHOT = os.environ.get("RUNNER_SNAPSHOT", "snp-dc7kja579bcg00eigm90")
 RUNNER_NAME     = os.environ.get("RUNNER_NAME", "render-sandbox-runner")
 
 
-@app.task(plan="starter", timeout_seconds=1800, retry=Retry(max_retries=0, wait_duration_ms=1000))
-def double_flush(ctx: TaskContext, pause_seconds: int = 0, workspace: str = "delta-runner") -> dict:
-    """Flush two offline runners at once: bring the render-sandbox runner up
-    from its authed snapshot (so the fork drains and steers its child), then
-    flush toolbox-host (so the child drains), holding the sandbox up through
-    the whole chain so the fork can also relay the child's answer back."""
-    api_key = os.environ["RENDER_API_KEY"]  # fail-fast before anything boots
-    from render import Render
+DEFAULT_FLUSH_SPECS = [
+    {"kind": "sandbox", "snapshot": RUNNER_SNAPSHOT, "name": RUNNER_NAME,
+     "owner": RUNNER_OWNER, "dwell": 300},
+    {"kind": "toolbox", "workspace": "delta-runner", "dwell": 300},
+]
 
-    pause = pause_seconds or LIFECYCLE_PAUSE_SECONDS or 300
-    record = {"render_run_id": ctx.metadata.task_run_id, "started_at": now(), "verdict": "fail"}
+
+@app.task(plan="starter", timeout_seconds=1500, retry=Retry(max_retries=0, wait_duration_ms=1000))
+def flush_runner(ctx: TaskContext, spec: dict) -> dict:
+    """Flush ONE runner: bring it online, dwell so its queued turns drain, tear
+    it down. The reusable per-runner primitive -- the workflow composes it, one
+    invocation per runner, instead of one task hard-coding a fixed set."""
+    kind = spec["kind"]
+    dwell = int(spec.get("dwell", 300))
+    record = {"render_run_id": ctx.metadata.task_run_id, "kind": kind,
+              "started_at": now(), "verdict": "fail"}
     try:
-        render = Render(token=api_key)
-        with SandboxRunner(render, record, owner=RUNNER_OWNER,
-                           snapshot=RUNNER_SNAPSHOT, name=RUNNER_NAME):
-            # The render-sandbox runner is now online: the fork's queued turn
-            # drains and steers its toolbox-host child. calibrate then brings
-            # toolbox-host up and dwells long enough for the child to drain and
-            # the fork to relay back, all while the sandbox is still up.
+        if kind == "toolbox":
             calibrate(Toolbox(os.environ["TOOLBOX_TOKEN"]).call, record,
-                      pause_seconds=pause, workspace=workspace or None)
+                      pause_seconds=dwell, workspace=spec.get("workspace", "delta-runner") or None)
+        elif kind == "sandbox":
+            from render import Render
+            render = Render(token=os.environ["RENDER_API_KEY"])  # KeyError fails fast
+            with SandboxRunner(render, record, owner=spec.get("owner", RUNNER_OWNER),
+                               snapshot=spec["snapshot"], name=spec.get("name", RUNNER_NAME)):
+                time.sleep(dwell)
+        else:
+            raise ValueError(f"unknown runner kind: {kind!r}")
         record["verdict"] = "pass"
         return record
     except Exception as error:
         record["error_type"] = type(error).__name__
-        raise RuntimeError("Double flush failed; check the run record") from None
+        raise RuntimeError(f"flush_runner({kind}) failed; check the run record") from None
     finally:
         record["finished_at"] = now()
-        print("TOOLBOX_DOUBLE_FLUSH_RECORD " + json.dumps(record, sort_keys=True), flush=True)
+        print("RUNNER_FLUSH_RECORD " + json.dumps(record, sort_keys=True), flush=True)
+
+
+@app.task(plan="starter", timeout_seconds=1800, retry=Retry(max_retries=0, wait_duration_ms=1000))
+async def flush_runners(ctx: TaskContext, specs: list | None = None) -> dict:
+    """Flush several runners at once by fanning flush_runner out as concurrent
+    subtasks. Running them in parallel overlaps their up-windows, which is what
+    a cross-runner relay needs (e.g. a fork on one runner steering a child on
+    another and relaying the answer back) -- expressed as composition, not baked
+    into one task. Defaults to the fork's sandbox runner + the child's toolbox."""
+    specs = specs or DEFAULT_FLUSH_SPECS
+    results = await asyncio.gather(*[ctx.run(flush_runner, s) for s in specs])
+    return {"flushed": list(results)}
 
 
 if __name__ == "__main__":
