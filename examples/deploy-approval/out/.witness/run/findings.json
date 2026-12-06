@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "findings": [
+    {
+      "id": "m3-partial",
+      "location": {
+        "file": "thread.pkl",
+        "line": 27,
+        "column": 3
+      },
+      "severity": "information",
+      "message": "message 3 (user) dropped prose: \"Do not deploy this to production until I have reviewed the d\u2026\"",
+      "sourceHash": "sha256:02d54c89c64bf3c2b3c32d8c19e9050e6387d68365d2741720ac64e0eec6868f",
+      "evidence": [
+        "evidence/m3-partial.txt"
+      ]
+    },
+    {
+      "id": "m4-partial",
+      "location": {
+        "file": "thread.pkl",
+        "line": 33,
+        "column": 3
+      },
+      "severity": "information",
+      "message": "message 4 (assistant) dropped log/tool output: \"$ pytest tests/test_retry.py -v tests/test_retry.py::test_fi\u2026\"",
+      "sourceHash": "sha256:02d54c89c64bf3c2b3c32d8c19e9050e6387d68365d2741720ac64e0eec6868f",
+      "evidence": [
+        "evidence/m4-partial.txt"
+      ]
+    }
+  ]
+}

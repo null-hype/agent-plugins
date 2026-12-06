@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "findings": [
+    {
+      "id": "m4-partial",
+      "location": {
+        "file": "thread.pkl",
+        "line": 33,
+        "column": 3
+      },
+      "severity": "information",
+      "message": "message 4 (assistant) dropped log/tool output: \"$ pytest tests/test_retry.py -v tests/test_retry.py::test_fi\u2026\"",
+      "sourceHash": "sha256:9a1499f7c24ed0e7fd257f4587cf1e9c8d2e9ffe00643f4d6f51fdc7b3718ab4",
+      "evidence": [
+        "evidence/m4-partial.txt"
+      ]
+    }
+  ]
+}
