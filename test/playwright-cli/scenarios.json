@@ -1,0 +1,10 @@
+{
+    "playwright-cli": {
+        "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+        "features": {
+            "playwright-cli": {
+                "browser": "firefox"
+            }
+        }
+    }
+}
